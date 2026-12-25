@@ -71,6 +71,7 @@ import com.sharek.macromandate.ui.components.*
 import com.sharek.macromandate.ui.theme.TerminalDesign
 import com.sharek.macromandate.ui.theme.TerminalTheme
 import com.sharek.macromandate.util.NutritionFormat
+import com.sharek.macromandate.viewmodel.EraseResult
 import com.sharek.macromandate.viewmodel.MainViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -294,11 +295,14 @@ fun ControlPanelScreen(viewModel: MainViewModel) {
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         showEraseConfirm = false
-                        viewModel.deleteAllData { succeeded ->
+                        viewModel.deleteAllData { result ->
                             scope.launch {
                                 snackbarHostState.showSnackbar(
-                                    if (succeeded) "All meal records and photos deleted."
-                                    else "Records cleared, though some files could not be removed."
+                                    when (result) {
+                                        EraseResult.ERASED -> "All meal records and photos deleted."
+                                        EraseResult.PHOTOS_REMAIN -> "Records cleared, though some files could not be removed."
+                                        EraseResult.FAILED -> "Erase failed. Your meal records and photos were not deleted."
+                                    }
                                 )
                             }
                         }

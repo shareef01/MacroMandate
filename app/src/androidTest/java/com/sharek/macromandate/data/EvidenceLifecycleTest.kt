@@ -8,6 +8,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.sharek.macromandate.data.local.AppDatabase
+import com.sharek.macromandate.data.local.AuditEntity
 import com.sharek.macromandate.data.repository.MealRepository
 import com.sharek.macromandate.model.MealEntry
 import com.sharek.macromandate.util.DossierExporter
@@ -218,6 +219,44 @@ class EvidenceLifecycleTest {
             // Simulate a restart after the DB commit and before filesystem cleanup.
             EvidenceStore.reconcileDurable(context, repo.getPhotoReferences().toSet()).getOrThrow()
             assertFalse(legacy.exists())
+        } finally {
+            room.close()
+        }
+    }
+
+    @Test
+    fun failedActivityClearRollsBackMealErase() = runBlocking {
+        val room = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        try {
+            val repo = MealRepository(room.mealDao())
+            val photo = EvidenceStore.store(context, byteArrayOf(1).inputStream())
+            repo.insertMeal(meal("kept", photo.toString()))
+            room.auditDao().insertAudit(AuditEntity(timestamp = 1L, category = "DATA_INGEST", message = "saved meal"))
+            withContext(Dispatchers.IO) {
+                room.openHelper.writableDatabase.execSQL(
+                    "CREATE TRIGGER fail_activity BEFORE DELETE ON audit_log " +
+                        "BEGIN SELECT RAISE(ABORT, 'injected failure'); END"
+                )
+            }
+            EvidenceStore.markAllForDeletion(context)
+            try {
+                room.clearMealsAndActivity()
+                fail("Expected erase to fail")
+            } catch (_: SQLiteConstraintException) {
+                EvidenceStore.reconcileDurable(context, repo.getPhotoReferences().toSet()).getOrThrow()
+            }
+            assertNotNull(repo.getMealById("kept"))
+            assertTrue(File(checkNotNull(photo.path)).exists())
+
+            withContext(Dispatchers.IO) {
+                room.openHelper.writableDatabase.execSQL("DROP TRIGGER fail_activity")
+            }
+            EvidenceStore.markAllForDeletion(context)
+            room.clearMealsAndActivity()
+            EvidenceStore.reconcileDurable(context, repo.getPhotoReferences().toSet()).getOrThrow()
+            assertNull(repo.getMealById("kept"))
+            assertEquals(0, room.auditDao().getAuditCount())
+            assertFalse(File(checkNotNull(photo.path)).exists())
         } finally {
             room.close()
         }

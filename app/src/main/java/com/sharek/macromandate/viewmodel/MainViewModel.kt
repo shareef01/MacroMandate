@@ -66,8 +66,18 @@ enum class ComplianceStatus {
     EXEMPLARY, ACCEPTABLE, SUBVERSIVE, CRISIS, LOCKED
 }
 
+enum class EraseResult {
+    /** Records and photos are gone. */
+    ERASED,
+    /** Records are gone. Photo cleanup is journaled and retried at the next cleanup. */
+    PHOTOS_REMAIN,
+    /** The database clear did not commit, so records and photos are unchanged. */
+    FAILED
+}
+
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
+    private val database = AppDatabase.getDatabase(application)
     private val repository: MealRepository
     private val auditRepository: AuditRepository
     private val preferences: MandatePreferences
@@ -77,7 +87,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     init {
-        val database = AppDatabase.getDatabase(application)
         repository = MealRepository(database.mealDao())
         auditRepository = AuditRepository(database.auditDao())
 
@@ -1011,24 +1020,24 @@ sealed interface ImageSource {
         }
     }
 
-    fun deleteAllData(onResult: (Boolean) -> Unit) {
+    fun deleteAllData(onResult: (EraseResult) -> Unit) {
         viewModelScope.launch {
-            val succeeded = try {
+            val result = try {
                 val cleanup = mealMutations.withLock {
                     withContext(NonCancellable + Dispatchers.IO) {
                         EvidenceStore.markAllForDeletion(getApplication())
-                        repository.deleteAllMeals()
-                        auditRepository.clearAllAudits()
+                        database.clearMealsAndActivity()
                         reconcileEvidence()
                     }
                 }
                 updateWidget()
-                cleanup.isSuccess
+                if (cleanup.isSuccess) EraseResult.ERASED else EraseResult.PHOTOS_REMAIN
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                false
+                Log.w("MainViewModel", "Data erase failed", e)
+                EraseResult.FAILED
             }
-            onResult(succeeded)
+            onResult(result)
         }
     }
 
