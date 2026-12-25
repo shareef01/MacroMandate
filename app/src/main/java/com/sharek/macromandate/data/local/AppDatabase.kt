@@ -5,12 +5,19 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
+import androidx.room.withTransaction
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(entities = [MealEntity::class, AuditEntity::class], version = 8, exportSchema = true)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun mealDao(): MealDao
     abstract fun auditDao(): AuditDao
+
+    /** Clears meals and activity together, so a failure leaves every record in place. */
+    suspend fun clearMealsAndActivity() = withTransaction {
+        mealDao().deleteAll()
+        auditDao().clearAllAudits()
+    }
 
     companion object {
         @Volatile
