@@ -22,6 +22,7 @@ import com.sharek.macromandate.network.ContentPart
 import com.sharek.macromandate.network.ChatCompletionApi
 import com.sharek.macromandate.network.photoAnalysisRequest
 import com.sharek.macromandate.network.OpenFoodFactsApi
+import com.sharek.macromandate.util.BackupImport
 import com.sharek.macromandate.util.DossierExporter
 import com.sharek.macromandate.util.DossierReportGenerator
 import com.sharek.macromandate.util.NutritionSanitizer
@@ -577,22 +578,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun importZipBackupFrom(
         context: android.content.Context,
         uri: Uri,
-        onResult: (Result<Int>) -> Unit
+        onResult: (Result<BackupImport>) -> Unit
     ) {
         viewModelScope.launch {
-            val result: Result<Int> = withContext(Dispatchers.IO) {
+            val result: Result<BackupImport> = withContext(Dispatchers.IO) {
                 try {
                     mealMutations.withLock {
                         try {
-                            val meals = context.contentResolver.openInputStream(uri)?.use { input ->
-                                DossierExporter.importBackup(context, input)
+                            val existingIds = repository.getMealIds().toSet()
+                            val backup = context.contentResolver.openInputStream(uri)?.use { input ->
+                                DossierExporter.importBackup(context, input, existingIds)
                             } ?: error("Failed to read selected backup file.")
-                            try {
-                                repository.insertMeals(meals)
-                            } catch (_: android.database.sqlite.SQLiteConstraintException) {
-                                error("The backup contains an ID already present in the meal log. No records were changed.")
-                            }
-                            Result.success(meals.size)
+                            repository.insertMeals(backup.meals)
+                            Result.success(backup)
                         } finally {
                             withContext(NonCancellable) { reconcileEvidence() }
                         }
@@ -605,9 +603,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     Result.failure(e)
                 }
             }
-            if (result.isSuccess) {
-                val count = result.getOrNull() ?: 0
-                logAudit("DATA_RESTORE", "DATABASE RESTORED FROM ARCHIVE ($count RECORDS).")
+            val backup = result.getOrNull()
+            if (backup != null) {
+                logAudit("DATA_RESTORE", "RESTORED FROM ARCHIVE (${backup.meals.size} ADDED, ${backup.skipped} SKIPPED).")
                 updateWidget()
             } else {
                 logAudit("DATA_RESTORE", "DATABASE RESTORE FAILED.")

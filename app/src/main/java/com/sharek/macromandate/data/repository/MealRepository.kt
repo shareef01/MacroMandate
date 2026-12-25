@@ -134,6 +134,8 @@ class MealRepository(private val mealDao: MealDao) {
 
     suspend fun getPhotoReferences() = mealDao.getPhotoReferences()
 
+    suspend fun getMealIds() = mealDao.getMealIds()
+
 
     suspend fun deleteAllMeals() {
         mealDao.deleteAll()

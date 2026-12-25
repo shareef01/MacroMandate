@@ -172,6 +172,8 @@ class FakeMealDao : MealDao {
 
     override suspend fun getPhotoReferences() = entries.value.values.mapNotNull { it.imageUri }
 
+    override suspend fun getMealIds() = entries.value.keys.toList()
+
 
     override fun getMealsPaged(query: String, filterType: Int, todayMidnight: Long, sortOrder: Int):
         androidx.paging.PagingSource<Int, MealEntity> = error("Paging requires Room")

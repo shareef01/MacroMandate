@@ -22,6 +22,9 @@ import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.*
 
+/** Meals to insert from a backup, and how many it held that are already in the log. */
+data class BackupImport(val meals: List<MealEntry>, val skipped: Int)
+
 object DossierExporter {
 
     private const val BACKUP_VERSION = 1
@@ -181,9 +184,14 @@ object DossierExporter {
 
     /**
      * Validates a complete archive before writing evidence. The caller serializes this with
-     * meal mutations and inserts the returned rows in a single Room transaction.
+     * meal mutations and inserts the returned rows in a single Room transaction. Meals whose ID
+     * is in [existingIds] are skipped, and their photos are not written.
      */
-    suspend fun importBackup(context: Context, source: InputStream): List<MealEntry> {
+    suspend fun importBackup(
+        context: Context,
+        source: InputStream,
+        existingIds: Set<String> = emptySet()
+    ): BackupImport {
         val input = BufferedInputStream(source)
         input.mark(1)
         val prefix = input.read()
@@ -192,8 +200,9 @@ object DossierExporter {
         if (prefix != 'P'.code) {
             val bytes = ByteArrayOutputStream()
             EvidenceStore.copyBounded(input, bytes, MAX_JSON_BYTES) { job.ensureActive() }
-            return parseManifest(JSONObject(bytes.toString(Charsets.UTF_8.name())), BACKUP_VERSION)
-                .map { it.copy(imageUri = null) }
+            val meals = parseManifest(JSONObject(bytes.toString(Charsets.UTF_8.name())), BACKUP_VERSION)
+            val missing = meals.filter { it.id !in existingIds }.map { it.copy(imageUri = null) }
+            return BackupImport(missing, meals.size - missing.size)
         }
 
         val archive = File.createTempFile("dossier-", ".backup", context.cacheDir)
@@ -238,8 +247,9 @@ object DossierExporter {
 
                 val written = mutableListOf<Uri>()
                 try {
-                    meals.mapIndexed { index, meal ->
+                    val missing = meals.mapIndexedNotNull { index, meal ->
                         currentCoroutineContext().ensureActive()
+                        if (meal.id in existingIds) return@mapIndexedNotNull null
                         val restored = names[index]?.let { name ->
                             val entry = zip.getEntry(name)
                             readEntry(zip, entry, EvidenceStore.MAX_EVIDENCE_BYTES) { image ->
@@ -248,6 +258,7 @@ object DossierExporter {
                         }
                         meal.copy(imageUri = restored?.toString())
                     }
+                    BackupImport(missing, meals.size - missing.size)
                 } catch (e: Exception) {
                     written.forEach { EvidenceStore.delete(context, it.toString()) }
                     throw e

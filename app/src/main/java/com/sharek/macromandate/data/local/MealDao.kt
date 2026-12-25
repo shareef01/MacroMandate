@@ -69,6 +69,9 @@ interface MealDao {
     @Query("SELECT imageUri FROM meal_entries WHERE imageUri IS NOT NULL")
     suspend fun getPhotoReferences(): List<String>
 
+    @Query("SELECT id FROM meal_entries")
+    suspend fun getMealIds(): List<String>
+
 
     @Query("DELETE FROM meal_entries")
     suspend fun deleteAll()

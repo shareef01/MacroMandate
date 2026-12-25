@@ -32,7 +32,7 @@
 - 🎨 **Dynamic Terminal Themes**: Switch on-the-fly between *Cyber Cyan*, *Phosphor Green*, *Amber CRT*, and *Stark Mono*.
 - ♿ **Accessibility**: Screen reader descriptions for key controls and charts, with scalable monospace typography.
 - 💾 **Data Portability & Zero Lock-in**:
-  - **ZIP backup and restore** for meal records and photos, with older JSON record backups supported. A matching meal ID stops the import and preserves existing records.
+  - **ZIP backup and restore** for meal records and photos, with older JSON record backups supported. Restore adds only the meals missing from the log and leaves existing records and photos unchanged. A deleted meal comes back if the backup contains it.
   - Standards-compliant **CSV Dossier Export** (with spreadsheet formula injection safeguards)
 - 🚀 **Modern Android Compatibility**: Targets Android SDK 37. The 64-bit native libraries have 16 KiB ELF alignment.
 
