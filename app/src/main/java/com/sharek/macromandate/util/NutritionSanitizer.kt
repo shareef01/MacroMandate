@@ -60,6 +60,9 @@ object NutritionSanitizer {
         val macroCalories = protein * 4.0 + carbs * 4.0 + fat * 9.0
         val unClampedCalories = rawCalories ?: macroCalories
         val calories = unClampedCalories.coerceAtMost(20_000.0).roundToInt()
+        // Zero is only believable when the provider stated it. Zero macros alone don't
+        // imply it: the calorie field may be unreadable, other macros missing, or it's alcohol.
+        require(rawCalories != null || calories > 0) { "No usable calorie value." }
 
         val wasClamped = (rawProtein != null && rawProtein > 1_000.0) ||
             (rawCarbs != null && rawCarbs > 1_000.0) ||
