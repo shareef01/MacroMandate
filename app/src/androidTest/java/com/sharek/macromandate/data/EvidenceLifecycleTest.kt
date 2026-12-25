@@ -100,7 +100,7 @@ class EvidenceLifecycleTest {
         val archive = ByteArrayOutputStream().also {
             DossierExporter.exportBackupZip(context, listOf(source), it)
         }
-        val restored = DossierExporter.importBackup(context, archive.toByteArray().inputStream()).single()
+        val restored = DossierExporter.importBackup(context, archive.toByteArray().inputStream()).meals.single()
         assertNotEquals(source.imageUri, restored.imageUri)
         assertEquals(source, restored.copy(imageUri = source.imageUri))
         val actual = File(checkNotNull(Uri.parse(restored.imageUri).path)).readBytes()
@@ -147,8 +147,47 @@ class EvidenceLifecycleTest {
     fun legacyJsonRestoresMetadataWithoutForeignUri(): Unit = runBlocking {
         val legacy = meal("legacy", "file:///another-installation/private.jpg")
         val json = DossierExporter.generateJson(listOf(legacy))
-        val restored = DossierExporter.importBackup(context, json.byteInputStream()).single()
+        val restored = DossierExporter.importBackup(context, json.byteInputStream()).meals.single()
         assertEquals(legacy.copy(imageUri = null), restored)
+
+        val repeated = DossierExporter.importBackup(context, json.byteInputStream(), setOf("legacy"))
+        assertTrue(repeated.meals.isEmpty())
+        assertEquals(1, repeated.skipped)
+    }
+
+    @Test
+    fun restoreAddsMissingMealAndKeepsEditedOne() = runBlocking {
+        val room = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        try {
+            val repo = MealRepository(room.mealDao())
+            val keptPhoto = EvidenceStore.store(context, byteArrayOf(1).inputStream())
+            val lostPhoto = EvidenceStore.store(context, byteArrayOf(2).inputStream())
+            repo.insertMeals(listOf(meal("kept", keptPhoto.toString()), meal("lost", lostPhoto.toString())))
+            val archive = ByteArrayOutputStream().also {
+                DossierExporter.exportBackupZip(context, repo.getAllMealsAsList(), it)
+            }.toByteArray()
+
+            val edited = meal("kept", keptPhoto.toString()).copy(foodName = "Edited soup", calories = 99)
+            repo.updateMeal(edited)
+            repo.deleteMeal("lost")
+            EvidenceStore.reconcileDurable(context, repo.getPhotoReferences().toSet()).getOrThrow()
+
+            val first = DossierExporter.importBackup(context, archive.inputStream(), repo.getMealIds().toSet())
+            assertEquals(1, first.skipped)
+            repo.insertMeals(first.meals)
+            assertEquals(edited, repo.getMealById("kept"))
+            val restored = checkNotNull(repo.getMealById("lost")?.imageUri)
+            assertArrayEquals(byteArrayOf(2), File(checkNotNull(Uri.parse(restored).path)).readBytes())
+            // Only the missing meal's photo is written again.
+            assertEquals(2, EvidenceStore.directory(context).listFiles().orEmpty().size)
+
+            val second = DossierExporter.importBackup(context, archive.inputStream(), repo.getMealIds().toSet())
+            assertTrue(second.meals.isEmpty())
+            assertEquals(2, second.skipped)
+            assertEquals(2, EvidenceStore.directory(context).listFiles().orEmpty().size)
+        } finally {
+            room.close()
+        }
     }
 
     private fun archiveWithUnexpectedEntry(name: String): ByteArray {

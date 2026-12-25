@@ -180,7 +180,7 @@ fun ControlPanelScreen(viewModel: MainViewModel) {
             },
             text = {
                 Text(
-                    text = "Imports meal records and any included photos. If an archive contains a meal ID that already exists in your log, the restore stops without overwriting your existing records. Older JSON backups restore meal records only.",
+                    text = "Adds the meals in this backup that are missing from your log, with any included photos. Meals already in your log stay as they are. Meals you deleted come back if the backup contains them. Older JSON backups restore meal records only.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = tokens.primaryText
                 )
@@ -196,8 +196,11 @@ fun ControlPanelScreen(viewModel: MainViewModel) {
                             viewModel.importZipBackupFrom(context, uri) { result ->
                                 scope.launch {
                                     result.fold(
-                                        onSuccess = { count ->
-                                            snackbarHostState.showSnackbar("Restored $count meal record(s).")
+                                        onSuccess = { backup ->
+                                            snackbarHostState.showSnackbar(
+                                                "Added ${backup.meals.size} meal record(s). " +
+                                                    "Skipped ${backup.skipped} already in your log."
+                                            )
                                         },
                                         onFailure = { error ->
                                             snackbarHostState.showSnackbar("Restore failed: ${error.message}")
