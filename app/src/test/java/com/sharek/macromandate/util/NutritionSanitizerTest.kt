@@ -119,6 +119,33 @@ class NutritionSanitizerTest {
     }
 
     @Test
+    fun rejectsZeroCaloriesThatTheProviderDidNotState() {
+        listOf(
+            """{"foodName":"Soup","proteinGrams":0}""",
+            """{"foodName":"Soup","calories":null,"proteinGrams":0,"carbsGrams":0,"fatGrams":0}""",
+            """{"foodName":"Soup","calories":"about 250","proteinGrams":0}""",
+            """{"foodName":"Vodka","calories":"unknown","proteinGrams":0,"carbsGrams":0,"fatGrams":0}""",
+            """{"foodName":"Soup","calories":-100,"fatGrams":0.01}"""
+        ).forEach { json ->
+            assertThrows(json, IllegalArgumentException::class.java) {
+                NutritionSanitizer.parseAndSanitize(json)
+            }
+        }
+    }
+
+    @Test
+    fun acceptsZeroCaloriesThatTheProviderStated() {
+        listOf(
+            """{"foodName":"Water","calories":0,"proteinGrams":0,"carbsGrams":0,"fatGrams":0}""",
+            """{"foodName":"Black tea","calories":"0 kcal"}"""
+        ).forEach { json ->
+            val parsed = NutritionSanitizer.parseAndSanitize(json)
+            assertEquals(json, 0, parsed.calories)
+            assertFalse(json, parsed.isCaloriesDerived)
+        }
+    }
+
+    @Test
     fun parseWithNanAndInfinityFallsBackSafely() {
         val json = """
             {
